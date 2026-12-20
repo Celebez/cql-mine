@@ -1,0 +1,37 @@
+name: mine
+on:
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: orien-mining
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  mine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: install orien
+        run: curl -fsSL https://orien.network/install.sh | ORIEN_NO_MODIFY_PATH=1 sh
+      - name: mine
+        env:
+          ACCOUNT: 66d2b5e32fb313882bf2322ba37851e7eeaaa21abb1c2788041974a1e2357138
+        run: |
+          set -e
+          LOCK="$RUNNER_TEMP/orien.lock"
+          if ! mkdir "$LOCK" 2>/dev/null; then
+            echo "another miner holds $LOCK; exiting"
+            exit 0
+          fi
+          trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+          "$HOME/.orien/bin/orien" mine "$ACCOUNT" --threads "$(nproc)" --no-auto-update &
+          PID=$!
+          # stop 10 minutes before the job timeout (340 min of mining)
+          ( sleep $((340 * 60)); kill "$PID" 2>/dev/null ) &
+          KILLER=$!
+          wait "$PID" || true
+          kill "$KILLER" 2>/dev/null || true
+          echo "mining session finished"
